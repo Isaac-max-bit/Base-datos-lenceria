@@ -1,4 +1,7 @@
 const { obtenerSupabaseAdmin } = require('../../config/supabaseAdmin');
+const descuentoServicio = require('./descuento.servicio');
+const pedidoDemo = require('./pedidoDemo.servicio');
+const pedidoSeguimiento = require('./pedidoSeguimiento.servicio');
 
 // ============================================================
 // CARRITO
@@ -241,7 +244,7 @@ const vaciar = async (usuarioId) => {
 // PEDIDOS
 // ------------------------------------------------------------
 
-const confirmar = async (usuarioId) => {
+const confirmar = async (usuarioId, codigo) => {
     const admin = obtenerSupabaseAdmin();
     if (!admin) return fallo(MENSAJES.sinServiceRole, 'servidor');
 
@@ -256,13 +259,27 @@ const confirmar = async (usuarioId) => {
         return fallo(MENSAJES.sinStockAlConfirmar, 'conflicto');
     }
 
+    // El código se valida contra el subtotal real del carrito. Si no
+    // llega código, el pedido se cobra normalmente.
+    let descuento = null;
+    let totalFinal = carrito.total;
+
+    if (codigo) {
+        const validacion = await descuentoServicio.validar(codigo, carrito.total);
+
+        if (validacion.error) return validacion;
+
+        descuento = validacion;
+        totalFinal = validacion.total;
+    }
+
     // 1) Cabecera del pedido
     const { data: pedido, error: errorPedido } = await admin
         .from('Pedido')
         .insert({
             usuario_id: usuarioId,
             fecha: new Date().toISOString(),
-            total: carrito.total,
+            total: totalFinal,
             id_estado: ESTADO_PENDIENTE
         })
         .select('id_pedido, usuario_id, fecha, total, id_estado')
@@ -327,10 +344,26 @@ const confirmar = async (usuarioId) => {
 
     if (errorVaciar) throw errorVaciar;
 
+    if (descuento) {
+        await descuentoServicio.registrarUso(descuento.id_descuento);
+    }
+
+    // Demo: el pedido avanza solo de estado en los próximos segundos.
+    pedidoDemo.programar(pedido.id_pedido, pedido.fecha);
+
     return {
         pedido,
         items: carrito.items,
-        total: carrito.total
+        subtotal: carrito.total,
+        total: totalFinal,
+        descuento: descuento
+            ? {
+                codigo: descuento.codigo,
+                tipo: descuento.tipo,
+                valor: descuento.valor,
+                monto: descuento.monto
+            }
+            : null
     };
 };
 
@@ -380,12 +413,19 @@ const historial = async (usuarioId) => {
             };
         });
 
+        const estado = unico(pedido.EstadoPedido)?.nombre ?? null;
+
         return {
             id_pedido: pedido.id_pedido,
             fecha: pedido.fecha,
             total: pedido.total,
             id_estado: pedido.id_estado ?? null,
-            estado: unico(pedido.EstadoPedido)?.nombre ?? null,
+            estado,
+            seguimiento: pedidoSeguimiento.construirEventos({
+                idPedido: pedido.id_pedido,
+                fecha: pedido.fecha,
+                estado
+            }),
             items,
             cantidad: items.reduce((suma, item) => suma + (Number(item.cantidad) || 0), 0)
         };

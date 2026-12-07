@@ -1,40 +1,43 @@
 // ============================================================
 // CONTROLADOR DE PEDIDOS
-// POST /pedidos/invitado no exige sesión: el cliente solo envía
-// sus datos de contacto, envío y los productos del carrito.
+// Los pedidos solo se crean con sesión mediante POST /carrito/confirmar.
+// GET /pedidos/:id/seguimiento es público y solo expone el estado y
+// los tiempos del pedido, nunca datos del cliente.
 // ============================================================
 
-const pedidoServicio = require('../services/pedidoInvitado.servicio');
-const { estadoDeError, errorInterno } = require('../utils/respuestas');
+const seguimientoServicio = require('../services/pedidoSeguimiento.servicio');
+const {
+    obtenerIdValido,
+    estadoDeError,
+    errorInterno
+} = require('../utils/respuestas');
 
-// POST /pedidos/invitado
-const crearInvitado = async (req, res) => {
+// GET /pedidos/:id/seguimiento
+const seguimiento = async (req, res) => {
     try {
-        const resultado = await pedidoServicio.crear(req.body || {});
+        const id = obtenerIdValido(req.params.id);
+        if (!id) return res.status(400).json({ error: 'ID no válido' });
+
+        const resultado = await seguimientoServicio.obtener(id);
 
         if (resultado.error) {
-            return res
-                .status(estadoDeError(resultado))
-                .json({ error: resultado.error });
+            const estado =
+                resultado.tipo === 'no_encontrado'
+                    ? 404
+                    : estadoDeError(resultado);
+
+            return res.status(estado).json({ error: resultado.error });
         }
 
-        return res.status(201).json(resultado);
+        return res.status(200).json(resultado);
     } catch (error) {
-        // Los errores de validación/stock se lanzan con `publico` para
-        // responder un mensaje claro sin exponer detalles internos.
-        if (error.publico) {
-            return res
-                .status(estadoDeError(error))
-                .json({ error: error.publico });
-        }
-
         return errorInterno(
             res,
-            'Error al registrar el pedido de invitado',
-            'No se pudo registrar el pedido',
+            'Error al obtener el seguimiento del pedido',
+            'No se pudo obtener el seguimiento',
             error
         );
     }
 };
 
-module.exports = { crearInvitado };
+module.exports = { seguimiento };

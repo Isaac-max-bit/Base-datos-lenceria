@@ -61,6 +61,10 @@ const pedidoRoute = require("./routes/pedido.route");
 
 const dashboardRoute = require("./routes/dashboard.route");
 
+const descuentoRoute = require("./routes/descuento.route");
+
+const configuracionRoute = require("./routes/configuracion.route");
+
 
 // ==========================================================
 // 4. CONFIGURACIÓN DEL SERVIDOR
@@ -180,9 +184,11 @@ app.get("/", (req, res) => {
 
             pedidos: "/carrito/pedidos",
 
-            pedidoInvitado: "POST /pedidos/invitado",
+            dashboard: "/api/dashboard",
 
-            dashboard: "/api/dashboard"
+            descuentos: "/descuentos",
+
+            configuracion: "/configuracion"
 
         }
 
@@ -234,6 +240,20 @@ app.use(
 app.use(
     "/api/dashboard",
     dashboardRoute
+);
+
+
+// DESCUENTOS (solo administradores)
+app.use(
+    "/descuentos",
+    descuentoRoute
+);
+
+
+// CONFIGURACIÓN DE LA TIENDA (solo administradores)
+app.use(
+    "/configuracion",
+    configuracionRoute
 );
 
 

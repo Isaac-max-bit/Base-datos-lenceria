@@ -114,7 +114,11 @@ const vaciar = async (req, res) => {
 // POST /carrito/confirmar
 const confirmar = async (req, res) => {
     try {
-        const resultado = await carritoServicio.confirmar(req.usuario.id_usuario);
+        const { codigo } = req.body || {};
+        const resultado = await carritoServicio.confirmar(
+            req.usuario.id_usuario,
+            codigo
+        );
 
         if (resultado.error) {
             return res.status(estadoDeError(resultado)).json({ error: resultado.error });
