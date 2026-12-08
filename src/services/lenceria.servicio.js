@@ -14,17 +14,29 @@ const CAMPOS_PUBLICOS = `
     ImagenProducto ( id_imagen, url, orden, es_principal )
 `;
 
+// El costo vive en ProductoCosto y es información interna: solo se consulta
+// cuando quien pide es admin o vendedor.
+const CAMPOS_COSTO = `
+    ProductoCosto ( costo, es_estimado )
+`;
+
+const SELECT_PRODUCTO = (incluirCosto) =>
+    incluirCosto ? `${CAMPOS_PUBLICOS}, ${CAMPOS_COSTO}` : CAMPOS_PUBLICOS;
+
 // Columnas que el administrador puede modificar directamente en Producto.
 // La categoría se cambia con tipo_id. El color y las imágenes se gestionan
-// en VarianteProducto e ImagenProducto.
+// en VarianteProducto e ImagenProducto. El costo se guarda en ProductoCosto.
 const CAMPOS_PERMITIDOS = [
     'nombre',
     'descripcion',
     'precio',
     'precio_anterior',
     'stock',
-    'tipo_id'
+    'tipo_id',
+    'costo'
 ];
+
+const TABLA_COSTOS = 'ProductoCosto';
 
 const CODIGO_LLAVE_FORANEA = '23503';
 const CODIGO_CHECK = '23514';
@@ -45,6 +57,7 @@ const MENSAJES = {
     precioInvalido: 'El precio debe ser un número válido no negativo',
     precioAnteriorInvalido:
         'El precio anterior debe ser un número válido no negativo o null',
+    costoInvalido: 'El costo debe ser un número válido no negativo o null',
     stockInvalido: 'El stock debe ser un entero no negativo',
     tipoInvalido: 'El tipo de producto debe ser un entero válido',
     tipoNoExiste: 'El tipo de producto no existe',
@@ -64,6 +77,45 @@ const clienteEscritura = () => {
     if (!admin) return fallo(MENSAJES.sinServiceRole, 'servidor');
     return { admin };
 };
+
+// Costo: null quita el registro, un número lo crea o actualiza.
+const validarCosto = (valor) => {
+    if (valor === null) return { costo: null };
+    if (typeof valor !== 'number' || !Number.isFinite(valor) || valor < 0) {
+        return { error: MENSAJES.costoInvalido };
+    }
+    return { costo: valor };
+};
+
+// Inserta o actualiza el costo en ProductoCosto. Un costo manual nunca se
+// marca como estimado.
+const guardarCosto = async (admin, productoId, costo) => {
+    if (costo === null) {
+        const { error } = await admin
+            .from(TABLA_COSTOS)
+            .delete()
+            .eq('producto_id', productoId);
+        if (error) throw error;
+        return;
+    }
+
+    const { error } = await admin.from(TABLA_COSTOS).upsert(
+        {
+            producto_id: productoId,
+            costo,
+            es_estimado: false,
+            actualizado_en: new Date().toISOString()
+        },
+        { onConflict: 'producto_id' }
+    );
+
+    if (error) throw error;
+};
+
+// Las lecturas públicas usan la clave publicable. Cuando se pide el costo
+// se usa la service role (el caller ya fue validado como admin/vendedor).
+const clienteLectura = (incluirCosto) =>
+    incluirCosto ? obtenerSupabaseAdmin() || supabase : supabase;
 
 const esObjeto = (valor) =>
     typeof valor === 'object' && valor !== null && !Array.isArray(valor);
@@ -171,7 +223,7 @@ const traducirErrorBD = (error) => {
 // Convierte la fila anidada de Supabase en un producto plano para el front:
 // categoría desde TipoProducto, colores/tallas desde VarianteProducto,
 // imagen principal y galería desde ImagenProducto.
-const normalizarProducto = (fila) => {
+const normalizarProducto = (fila, incluirCosto = false) => {
     if (!fila) return fila;
 
     const variantes = Array.isArray(fila.VarianteProducto)
@@ -194,9 +246,15 @@ const normalizarProducto = (fila) => {
         0
     );
 
-    const { TipoProducto, VarianteProducto, ImagenProducto, ...producto } = fila;
+    const {
+        TipoProducto,
+        VarianteProducto,
+        ImagenProducto,
+        ProductoCosto,
+        ...producto
+    } = fila;
 
-    return {
+    const normalizado = {
         ...producto,
         categoria: TipoProducto?.nombre ?? null,
         tipo: TipoProducto?.nombre ?? null,
@@ -208,41 +266,62 @@ const normalizarProducto = (fila) => {
         imagen: imagenes[0]?.url ?? null,
         stock: variantes.length > 0 ? stockVariantes : (Number(producto.stock) || 0)
     };
+
+    if (incluirCosto) {
+        // PostgREST devuelve un objeto si la relación es uno a uno y un array
+        // si es uno a muchos; se aceptan ambos casos.
+        const registro = Array.isArray(ProductoCosto)
+            ? ProductoCosto[0]
+            : ProductoCosto;
+
+        normalizado.costo = registro ? Number(registro.costo) : null;
+        normalizado.costo_es_estimado = registro
+            ? Boolean(registro.es_estimado)
+            : false;
+    }
+
+    return normalizado;
 };
 
 // ---------------- CONSULTAS ----------------
 
-const obtenerTodos = async () => {
-    const { data, error } = await supabase
+const obtenerTodos = async ({ incluirCosto = false } = {}) => {
+    const cliente = clienteLectura(incluirCosto);
+
+    const { data, error } = await cliente
         .from(TABLA)
-        .select(CAMPOS_PUBLICOS)
+        .select(SELECT_PRODUCTO(incluirCosto))
         .order('id_producto', { ascending: true });
 
     if (error) throw error;
-    return (data || []).map(normalizarProducto);
+    return (data || []).map((fila) => normalizarProducto(fila, incluirCosto));
 };
 
-const buscarPorId = async (id) => {
-    const { data, error } = await supabase
+const buscarPorId = async (id, { incluirCosto = false } = {}) => {
+    const cliente = clienteLectura(incluirCosto);
+
+    const { data, error } = await cliente
         .from(TABLA)
-        .select(CAMPOS_PUBLICOS)
+        .select(SELECT_PRODUCTO(incluirCosto))
         .eq('id_producto', Number(id))
         .maybeSingle();
 
     if (error) throw error;
-    return normalizarProducto(data);
+    return normalizarProducto(data, incluirCosto);
 };
 
 // Búsqueda por texto en el nombre. Se usa desde /productos/buscar?q=...
-const buscarPorTexto = async (termino) => {
-    const { data, error } = await supabase
+const buscarPorTexto = async (termino, { incluirCosto = false } = {}) => {
+    const cliente = clienteLectura(incluirCosto);
+
+    const { data, error } = await cliente
         .from(TABLA)
-        .select(CAMPOS_PUBLICOS)
+        .select(SELECT_PRODUCTO(incluirCosto))
         .ilike('nombre', `%${escaparLike(termino)}%`)
         .order('id_producto', { ascending: true });
 
     if (error) throw error;
-    return (data || []).map(normalizarProducto);
+    return (data || []).map((fila) => normalizarProducto(fila, incluirCosto));
 };
 
 // ---------------- ESCRITURA ----------------
@@ -256,13 +335,17 @@ const crear = async (datos) => {
     const validacion = validarYNormalizar(datos, 'crear');
     if (validacion.error) return fallo(validacion.error);
 
+    const validacionCosto =
+        datos.costo === undefined ? null : validarCosto(datos.costo);
+    if (validacionCosto?.error) return fallo(validacionCosto.error);
+
     const cliente = clienteEscritura();
     if (cliente.error) return cliente;
 
     const { data, error } = await cliente.admin
         .from(TABLA)
         .insert(validacion.valores)
-        .select(CAMPOS_PUBLICOS)
+        .select('id_producto')
         .single();
 
     if (error) {
@@ -271,7 +354,12 @@ const crear = async (datos) => {
         throw error;
     }
 
-    return { producto: normalizarProducto(data) };
+    if (validacionCosto) {
+        await guardarCosto(cliente.admin, data.id_producto, validacionCosto.costo);
+    }
+
+    const producto = await buscarPorId(data.id_producto, { incluirCosto: true });
+    return { producto };
 };
 
 const actualizar = async (id, datos, parcial = false) => {
@@ -286,6 +374,10 @@ const actualizar = async (id, datos, parcial = false) => {
     const validacion = validarYNormalizar(datos, parcial ? 'parcial' : 'completo');
     if (validacion.error) return fallo(validacion.error);
 
+    const validacionCosto =
+        datos.costo === undefined ? null : validarCosto(datos.costo);
+    if (validacionCosto?.error) return fallo(validacionCosto.error);
+
     // PUT = reemplazo completo: la descripción es opcional, pero si no llega se limpia.
     if (!parcial && validacion.valores.descripcion === undefined) {
         validacion.valores.descripcion = null;
@@ -294,21 +386,41 @@ const actualizar = async (id, datos, parcial = false) => {
     const cliente = clienteEscritura();
     if (cliente.error) return cliente;
 
-    const { data, error } = await cliente.admin
-        .from(TABLA)
-        .update(validacion.valores)
-        .eq('id_producto', Number(id))
-        .select(CAMPOS_PUBLICOS)
-        .maybeSingle();
+    const hayCamposProducto = Object.keys(validacion.valores).length > 0;
 
-    if (error) {
-        const conocido = traducirErrorBD(error);
-        if (conocido) return conocido;
-        throw error;
+    if (hayCamposProducto) {
+        const { data, error } = await cliente.admin
+            .from(TABLA)
+            .update(validacion.valores)
+            .eq('id_producto', Number(id))
+            .select('id_producto')
+            .maybeSingle();
+
+        if (error) {
+            const conocido = traducirErrorBD(error);
+            if (conocido) return conocido;
+            throw error;
+        }
+
+        if (!data) return null;
+    } else {
+        // Solo se envía el costo: confirmar que el producto exista.
+        const { data, error } = await cliente.admin
+            .from(TABLA)
+            .select('id_producto')
+            .eq('id_producto', Number(id))
+            .maybeSingle();
+
+        if (error) throw error;
+        if (!data) return null;
     }
 
-    if (!data) return null;
-    return { producto: normalizarProducto(data) };
+    if (validacionCosto) {
+        await guardarCosto(cliente.admin, Number(id), validacionCosto.costo);
+    }
+
+    const producto = await buscarPorId(id, { incluirCosto: true });
+    return producto ? { producto } : null;
 };
 
 const eliminar = async (id) => {

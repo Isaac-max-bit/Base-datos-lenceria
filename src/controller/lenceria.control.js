@@ -8,6 +8,12 @@ const imagenServicio = require('../services/imagen.servicio');
 
 const { obtenerIdValido, estadoDeError, errorInterno } = require('../utils/respuestas');
 
+// El costo es información interna: solo admin y vendedor pueden verlo.
+const puedeVerCosto = (req) =>
+    ['admin', 'vendedor'].includes(
+        String(req.usuario?.rol || '').toLowerCase()
+    );
+
 // ==========================================
 // CONTROLADORES DE RUTA
 // ==========================================
@@ -17,7 +23,9 @@ const { obtenerIdValido, estadoDeError, errorInterno } = require('../utils/respu
  */
 const obtenerTodos = async (req, res) => {
     try {
-        const productos = await lenceriaServicio.obtenerTodos();
+        const productos = await lenceriaServicio.obtenerTodos({
+            incluirCosto: puedeVerCosto(req)
+        });
         return res.status(200).json(productos);
     } catch (error) {
         return errorInterno(res, 'Error al obtener productos',
@@ -33,7 +41,9 @@ const buscarPorId = async (req, res) => {
         const id = obtenerIdValido(req.params.id);
         if (!id) return res.status(400).json({ error: 'ID no válido' });
 
-        const producto = await lenceriaServicio.buscarPorId(id);
+        const producto = await lenceriaServicio.buscarPorId(id, {
+            incluirCosto: puedeVerCosto(req)
+        });
         if (!producto) {
             return res.status(404).json({ error: 'Producto no encontrado' });
         }
@@ -57,7 +67,9 @@ const buscarPorTexto = async (req, res) => {
             return res.status(400).json({ error: 'Debes indicar un término de búsqueda' });
         }
 
-        const productos = await lenceriaServicio.buscarPorTexto(termino);
+        const productos = await lenceriaServicio.buscarPorTexto(termino, {
+            incluirCosto: puedeVerCosto(req)
+        });
 
         return res.status(200).json(productos);
     } catch (error) {

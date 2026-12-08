@@ -65,6 +65,8 @@ const descuentoRoute = require("./routes/descuento.route");
 
 const configuracionRoute = require("./routes/configuracion.route");
 
+const asistenteRoute = require("./routes/asistente.route");
+
 
 // ==========================================================
 // 4. CONFIGURACIÓN DEL SERVIDOR
@@ -188,7 +190,9 @@ app.get("/", (req, res) => {
 
             descuentos: "/descuentos",
 
-            configuracion: "/configuracion"
+            configuracion: "/configuracion",
+
+            asistente: "/api/asistente"
 
         }
 
@@ -254,6 +258,13 @@ app.use(
 app.use(
     "/configuracion",
     configuracionRoute
+);
+
+
+// ASISTENTE DE NEGOCIOS (solo administradores)
+app.use(
+    "/api/asistente",
+    asistenteRoute
 );
 
 

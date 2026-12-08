@@ -1,4 +1,16 @@
-const { obtenerSupabaseAdmin } = require('../../config/supabaseAdmin');
+const {
+    ZONA_HORARIA,
+    DESFASE_COLOMBIA,
+    MS_POR_DIA,
+    conAdmin,
+    redondear,
+    unico,
+    claveDia,
+    leerTodo,
+    aplicarRango,
+    obtenerIdCancelado,
+    soloVentasValidas
+} = require('../utils/consultas');
 
 // ============================================================
 // SERVICIO DEL DASHBOARD
@@ -6,51 +18,17 @@ const { obtenerSupabaseAdmin } = require('../../config/supabaseAdmin');
 //
 // Tablas usadas:
 //   Producto, VarianteProducto, TipoProducto, Usuario, Rol,
-//   Pedido (id_pedido, usuario_id, fecha, total),
+//   Pedido (id_pedido, usuario_id, fecha, total, id_estado),
 //   DetallePedido (pedido_id, variante_id, cantidad, subtotal)
+//
+// Las ventas, los ingresos y los productos más vendidos NO cuentan los
+// pedidos CANCELADOS. Solo "pedidos por estado" y "pedidos recientes"
+// los muestran, porque ahí el estado es justamente lo que se consulta.
 //
 // Se usa la service role porque RLS bloquea Usuario y Pedido
 // con la clave pública. Estas funciones solo se exponen a
 // administradores (ver dashboard.route.js).
 // ============================================================
-
-const ZONA_HORARIA = 'America/Bogota';
-const TAMANO_PAGINA = 1000; // Supabase devuelve máximo 1000 filas por consulta.
-const MS_POR_DIA = 24 * 60 * 60 * 1000;
-
-const MENSAJES = {
-    sinServiceRole:
-        'Falta SUPABASE_SERVICE_ROLE_KEY en el .env del backend. Sin ella no se puede usar el dashboard.'
-};
-
-const fallo = (mensaje, tipo = 'validacion') => ({ error: mensaje, tipo });
-
-// Entrega el cliente admin a cada consulta o devuelve el error estándar.
-const conAdmin = (consulta) => async (...args) => {
-    const admin = obtenerSupabaseAdmin();
-    if (!admin) return fallo(MENSAJES.sinServiceRole, 'servidor');
-
-    return consulta(admin, ...args);
-};
-
-// ------------------------------------------------------------
-// Utilidades
-// ------------------------------------------------------------
-
-const redondear = (valor) => Math.round((Number(valor) || 0) * 100) / 100;
-
-// Un embed de Supabase puede llegar como objeto o como arreglo de un elemento.
-const unico = (valor) => (Array.isArray(valor) ? valor[0] ?? null : valor ?? null);
-
-// Fecha (YYYY-MM-DD) según la zona horaria de la tienda.
-const formatoDia = new Intl.DateTimeFormat('en-CA', {
-    timeZone: ZONA_HORARIA,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-});
-
-const claveDia = (fecha) => formatoDia.format(new Date(fecha));
 
 // Cuenta filas de una tabla. "filtrar" permite agregar .eq(), .lte(), etc.
 const contar = async (admin, tabla, filtrar = (consulta) => consulta) => {
@@ -62,66 +40,58 @@ const contar = async (admin, tabla, filtrar = (consulta) => consulta) => {
     return count ?? 0;
 };
 
-// Lee todas las filas de una consulta paginando de 1000 en 1000.
-// La consulta debe tener un .order() estable.
-const leerTodo = async (construirConsulta) => {
-    const filas = [];
-
-    for (let desde = 0; ; desde += TAMANO_PAGINA) {
-        const { data, error } = await construirConsulta().range(
-            desde,
-            desde + TAMANO_PAGINA - 1
-        );
-
-        if (error) throw error;
-
-        filas.push(...(data || []));
-        if (!data || data.length < TAMANO_PAGINA) break;
-    }
-
-    return filas;
-};
-
-// Trae las líneas vendidas con su producto y categoría.
-const leerDetalles = (admin) =>
-    leerTodo(() =>
-        admin
+// Trae las líneas vendidas (de pedidos no cancelados) con su producto y
+// categoría. desde / hasta: "YYYY-MM-DD" en hora de Colombia, opcionales.
+const leerDetalles = (admin, idCancelado, desde = null, hasta = null) =>
+    leerTodo(() => {
+        const consulta = admin
             .from('DetallePedido')
             .select(`
                 id_detalle, cantidad, subtotal,
+                Pedido!inner ( fecha, id_estado ),
                 VarianteProducto (
                     Producto (
                         id_producto, nombre,
                         TipoProducto ( nombre )
                     )
                 )
-            `)
-            .order('id_detalle', { ascending: true })
-    );
+            `);
+
+        return aplicarRango(
+            soloVentasValidas(consulta, idCancelado, 'Pedido.'),
+            'Pedido.fecha',
+            desde,
+            hasta
+        ).order('id_detalle', { ascending: true });
+    });
 
 // ------------------------------------------------------------
 // 1. Resumen general
 // ------------------------------------------------------------
 
 const obtenerResumen = conAdmin(async (admin, umbralStock = 5) => {
+    const idCancelado = await obtenerIdCancelado(admin);
+
     const [
         totalProductos,
         totalUsuarios,
         totalPedidos,
+        pedidosCancelados,
         productosSinStock,
         productosStockBajo,
         pedidos
     ] = await Promise.all([
         contar(admin, 'Producto'),
         contar(admin, 'Usuario'),
-        contar(admin, 'Pedido'),
+        contar(admin, 'Pedido', (q) => soloVentasValidas(q, idCancelado)),
+        contar(admin, 'Pedido', (q) => q.eq('id_estado', idCancelado)),
         contar(admin, 'Producto', (q) => q.eq('stock', 0)),
         contar(admin, 'Producto', (q) => q.gt('stock', 0).lte('stock', umbralStock)),
         leerTodo(() =>
-            admin
-                .from('Pedido')
-                .select('id_pedido, total')
-                .order('id_pedido', { ascending: true })
+            soloVentasValidas(
+                admin.from('Pedido').select('id_pedido, total'),
+                idCancelado
+            ).order('id_pedido', { ascending: true })
         )
     ]);
 
@@ -134,6 +104,7 @@ const obtenerResumen = conAdmin(async (admin, umbralStock = 5) => {
         totalProductos,
         totalUsuarios,
         totalPedidos,
+        pedidosCancelados,
         ingresosTotales: redondear(ingresosTotales),
         ticketPromedio: totalPedidos > 0 ? redondear(ingresosTotales / totalPedidos) : 0,
         productosSinStock,
@@ -150,13 +121,13 @@ const obtenerResumen = conAdmin(async (admin, umbralStock = 5) => {
 const obtenerVentasPorDia = conAdmin(async (admin, dias = 30) => {
     // Se pide un día extra para cubrir el borde por zona horaria.
     const desde = new Date(Date.now() - (dias + 1) * MS_POR_DIA).toISOString();
+    const idCancelado = await obtenerIdCancelado(admin);
 
     const pedidos = await leerTodo(() =>
-        admin
-            .from('Pedido')
-            .select('id_pedido, fecha, total')
-            .gte('fecha', desde)
-            .order('id_pedido', { ascending: true })
+        soloVentasValidas(
+            admin.from('Pedido').select('id_pedido, fecha, total').gte('fecha', desde),
+            idCancelado
+        ).order('id_pedido', { ascending: true })
     );
 
     const porDia = new Map();
@@ -205,8 +176,8 @@ const obtenerPedidosPorDia = conAdmin(async (admin, dias = 7) => {
 // 3. Productos más vendidos
 // ------------------------------------------------------------
 
-const obtenerProductosMasVendidos = conAdmin(async (admin, limite = 5) => {
-    const detalles = await leerDetalles(admin);
+const obtenerProductosMasVendidos = conAdmin(async (admin, limite = 5, desde = null, hasta = null) => {
+    const detalles = await leerDetalles(admin, await obtenerIdCancelado(admin), desde, hasta);
     const porProducto = new Map();
 
     for (const detalle of detalles) {
@@ -235,8 +206,8 @@ const obtenerProductosMasVendidos = conAdmin(async (admin, limite = 5) => {
 // 4. Ventas por categoría
 // ------------------------------------------------------------
 
-const obtenerVentasPorCategoria = conAdmin(async (admin) => {
-    const detalles = await leerDetalles(admin);
+const obtenerVentasPorCategoria = conAdmin(async (admin, desde = null, hasta = null) => {
+    const detalles = await leerDetalles(admin, await obtenerIdCancelado(admin), desde, hasta);
     const porCategoria = new Map();
 
     for (const detalle of detalles) {
@@ -349,21 +320,21 @@ const obtenerUsuariosPorRol = conAdmin(async (admin) => {
 });
 
 // ------------------------------------------------------------
-// 8. Ventas totales (todo el historial o un rango de fechas)
+// 8. Ventas totales (sin cancelados; todo el historial o un rango de fechas)
 //    desde / hasta: "YYYY-MM-DD" en hora de Colombia, opcionales.
 // ------------------------------------------------------------
 
-const DESFASE_COLOMBIA = '-05:00'; // Colombia no usa horario de verano.
-
 const obtenerVentasTotales = conAdmin(async (admin, desde = null, hasta = null) => {
-    const pedidos = await leerTodo(() => {
-        let consulta = admin.from('Pedido').select('id_pedido, total');
+    const idCancelado = await obtenerIdCancelado(admin);
 
-        if (desde) consulta = consulta.gte('fecha', `${desde}T00:00:00${DESFASE_COLOMBIA}`);
-        if (hasta) consulta = consulta.lte('fecha', `${hasta}T23:59:59.999${DESFASE_COLOMBIA}`);
-
-        return consulta.order('id_pedido', { ascending: true });
-    });
+    const pedidos = await leerTodo(() =>
+        aplicarRango(
+            soloVentasValidas(admin.from('Pedido').select('id_pedido, total'), idCancelado),
+            'fecha',
+            desde,
+            hasta
+        ).order('id_pedido', { ascending: true })
+    );
 
     const totales = pedidos.map((pedido) => Number(pedido.total) || 0);
     const ingresos = totales.reduce((suma, total) => suma + total, 0);
@@ -427,12 +398,16 @@ const obtenerVentasPorMes = conAdmin(async (admin, meses = 12) => {
         claves.push(`${anio}-${String(mes).padStart(2, '0')}`);
     }
 
+    const idCancelado = await obtenerIdCancelado(admin);
+
     const pedidos = await leerTodo(() =>
-        admin
-            .from('Pedido')
-            .select('id_pedido, fecha, total')
-            .gte('fecha', `${claves[0]}-01T00:00:00${DESFASE_COLOMBIA}`)
-            .order('id_pedido', { ascending: true })
+        soloVentasValidas(
+            admin
+                .from('Pedido')
+                .select('id_pedido, fecha, total')
+                .gte('fecha', `${claves[0]}-01T00:00:00${DESFASE_COLOMBIA}`),
+            idCancelado
+        ).order('id_pedido', { ascending: true })
     );
 
     const porMes = new Map(claves.map((clave) => [clave, { pedidos: 0, ingresos: 0 }]));

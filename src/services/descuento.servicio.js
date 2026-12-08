@@ -335,6 +335,7 @@ const eliminar = async (id) => {
 };
 
 module.exports = {
+    estaVigente,
     listar,
     listarPublicos,
     validar,

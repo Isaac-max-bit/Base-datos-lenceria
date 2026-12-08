@@ -4,76 +4,12 @@
 // ============================================================
 
 const dashboardServicio = require('../services/dashboard.servicio');
-const { estadoDeError } = require('../utils/respuestas');
-
-// Lee un parámetro de query como entero dentro de un rango.
-// Sin valor devuelve el predeterminado; con valor inválido devuelve null.
-const leerEntero = (valor, predeterminado, minimo, maximo) => {
-    if (valor === undefined || valor === '') return predeterminado;
-
-    const numero = Number(valor);
-
-    return Number.isInteger(numero) && numero >= minimo && numero <= maximo
-        ? numero
-        : null;
-};
-
-// Valida una fecha "YYYY-MM-DD" real. Vacía devuelve null; inválida devuelve undefined.
-const leerFecha = (valor) => {
-    if (valor === undefined || valor === '') return null;
-    if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return undefined;
-
-    const fecha = new Date(`${valor}T00:00:00Z`);
-    return Number.isNaN(fecha.getTime()) || fecha.toISOString().slice(0, 10) !== valor
-        ? undefined
-        : valor;
-};
-
-// Crea un controlador: valida parámetros, llama al servicio y arma la respuesta.
-//   leerParametros(req) -> arreglo de argumentos, o { error } si son inválidos.
-const crearControlador = ({ servicio, mensaje, mensajeError, leerParametros }) =>
-    async (req, res) => {
-        try {
-            const parametros = leerParametros ? leerParametros(req) : [];
-
-            if (parametros.error) {
-                return res.status(400).json({
-                    success: false,
-                    mensaje: parametros.error
-                });
-            }
-
-            const resultado = await servicio(...parametros);
-
-            if (resultado?.error) {
-                return res.status(estadoDeError(resultado)).json({
-                    success: false,
-                    mensaje: resultado.error
-                });
-            }
-
-            return res.status(200).json({
-                success: true,
-                mensaje,
-                data: resultado
-            });
-        } catch (error) {
-            console.error(`${mensajeError}:`, error);
-
-            return res.status(500).json({
-                success: false,
-                mensaje: mensajeError
-            });
-        }
-    };
-
-// Atajo para endpoints con un solo parámetro entero.
-const conEntero = (nombre, etiqueta, predeterminado, minimo, maximo) => (req) => {
-    const valor = leerEntero(req.query[nombre], predeterminado, minimo, maximo);
-    return valor === null
-        ? { error: `${etiqueta} debe ser un entero entre ${minimo} y ${maximo}` }
-        : [valor];
-};
+const {
+    leerEntero,
+    leerRango,
+    crearControlador,
+    conEntero
+} = require('../utils/controlador');
 
 // GET /api/dashboard/resumen?umbral=5
 const obtenerResumen = crearControlador({
@@ -88,18 +24,7 @@ const obtenerVentasTotales = crearControlador({
     servicio: dashboardServicio.obtenerVentasTotales,
     mensaje: 'Ventas totales obtenidas correctamente',
     mensajeError: 'No se pudieron obtener las ventas totales',
-    leerParametros: (req) => {
-        const desde = leerFecha(req.query.desde);
-        const hasta = leerFecha(req.query.hasta);
-
-        if (desde === undefined) return { error: 'La fecha "desde" debe tener formato YYYY-MM-DD' };
-        if (hasta === undefined) return { error: 'La fecha "hasta" debe tener formato YYYY-MM-DD' };
-        if (desde && hasta && desde > hasta) {
-            return { error: 'La fecha "desde" no puede ser posterior a "hasta"' };
-        }
-
-        return [desde, hasta];
-    }
+    leerParametros: leerRango
 });
 
 // GET /api/dashboard/pedidos-por-estado
@@ -133,12 +58,20 @@ const obtenerProductosBajoStock = crearControlador({
     }
 });
 
-// GET /api/dashboard/productos-mas-vendidos?limite=5
+// GET /api/dashboard/productos-mas-vendidos?limite=5&desde=2026-01-01&hasta=2026-12-31
 const obtenerProductosMasVendidos = crearControlador({
     servicio: dashboardServicio.obtenerProductosMasVendidos,
     mensaje: 'Productos más vendidos obtenidos correctamente',
     mensajeError: 'No se pudieron obtener los productos más vendidos',
-    leerParametros: conEntero('limite', 'El límite', 5, 1, 50)
+    leerParametros: (req) => {
+        const limite = leerEntero(req.query.limite, 5, 1, 50);
+        const rango = leerRango(req);
+
+        if (limite === null) return { error: 'El límite debe ser un entero entre 1 y 50' };
+        if (rango.error) return rango;
+
+        return [limite, ...rango];
+    }
 });
 
 // GET /api/dashboard/ventas-por-mes?meses=12
@@ -174,11 +107,12 @@ const obtenerPedidosPorDia = crearControlador({
     leerParametros: conEntero('dias', 'Los días', 7, 1, 365)
 });
 
-// GET /api/dashboard/ventas-por-categoria
+// GET /api/dashboard/ventas-por-categoria?desde=2026-01-01&hasta=2026-12-31
 const obtenerVentasPorCategoria = crearControlador({
     servicio: dashboardServicio.obtenerVentasPorCategoria,
     mensaje: 'Ventas por categoría obtenidas correctamente',
-    mensajeError: 'No se pudieron obtener las ventas por categoría'
+    mensajeError: 'No se pudieron obtener las ventas por categoría',
+    leerParametros: leerRango
 });
 
 // GET /api/dashboard/usuarios-por-rol

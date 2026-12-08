@@ -11,25 +11,25 @@ const lenceriaControlador = require("../controller/lenceria.control");
 
 const { validarId, validarBody } = require('../middlewares/validar');
 const { subirImagenes } = require('../middlewares/imagenes');
-const { autenticar, requiereRol } = require('../middlewares/auth');
+const { autenticar, autenticarOpcional, requiereRol } = require('../middlewares/auth');
 
 // Solo vendedores y administradores pueden crear, editar o borrar productos
-// y subir imágenes.
+// y subir imágenes. También son los únicos que ven el costo interno.
 const gestionarProductos = [autenticar, requiereRol('admin', 'vendedor')];
 
 // ==========================================
 // RUTAS DE LENCERÍA
 // ==========================================
 
-// Obtener todos los productos (público)
-router.get('/', lenceriaControlador.obtenerTodos);
+// Obtener todos los productos (público; incluye costos solo para admin/vendedor)
+router.get('/', autenticarOpcional, lenceriaControlador.obtenerTodos);
 
 // Buscar productos por nombre. Debe ir ANTES de /:id para que
 // Express no interprete "buscar" como un ID.
-router.get('/buscar', lenceriaControlador.buscarPorTexto);
+router.get('/buscar', autenticarOpcional, lenceriaControlador.buscarPorTexto);
 
-// Buscar un producto por su ID (público)
-router.get('/:id', validarId, lenceriaControlador.buscarPorId);
+// Buscar un producto por su ID (público; incluye costos solo para admin/vendedor)
+router.get('/:id', autenticarOpcional, validarId, lenceriaControlador.buscarPorId);
 
 // Crear un nuevo producto (admin o vendedor)
 router.post('/', gestionarProductos, validarBody, lenceriaControlador.crear);

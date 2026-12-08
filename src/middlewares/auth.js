@@ -66,6 +66,38 @@ const autenticar = async (req, res, next) => {
 };
 
 /**
+ * Intenta autenticar sin bloquear la petición. Si llega un token válido deja
+ * el usuario en req.usuario; si no llega o es inválido, la ruta sigue como
+ * pública. Se usa para decidir, por ejemplo, si se devuelve el costo interno.
+ */
+const autenticarOpcional = async (req, res, next) => {
+    const encabezado = req.get('authorization') || '';
+    const [tipo, token] = encabezado.split(' ');
+
+    if (tipo !== 'Bearer' || !token) return next();
+
+    try {
+        const datos = verificarToken(token);
+        if (!datos?.sub) return next();
+
+        const admin = obtenerSupabaseAdmin();
+        if (!admin) return next();
+
+        const { data } = await admin
+            .from('Usuario')
+            .select(CAMPOS_USUARIO)
+            .eq('id_usuario', Number(datos.sub))
+            .maybeSingle();
+
+        if (data) req.usuario = normalizarUsuario(data);
+    } catch {
+        // Token inválido o vencido: se ignora y la ruta sigue siendo pública.
+    }
+
+    return next();
+};
+
+/**
  * Exige que el usuario autenticado tenga uno de los roles indicados.
  * Se usa después de autenticar.
  */
@@ -110,4 +142,4 @@ const esMismoUsuarioOAdmin = (req, res, next) => {
     });
 };
 
-module.exports = { autenticar, requiereRol, esMismoUsuarioOAdmin };
+module.exports = { autenticar, autenticarOpcional, requiereRol, esMismoUsuarioOAdmin };
