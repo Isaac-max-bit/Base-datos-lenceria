@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 
 const control = require('../controller/asistenteDatos.control');
+const asistenteControl = require('../controller/asistente.control');
 const { autenticar, requiereRol } = require('../middlewares/auth');
 
 // Montado en app.js como /api/asistente
@@ -17,7 +18,11 @@ router.get('/', (req, res) => {
 // Todo lo que sigue es solo para administradores.
 router.use(autenticar, requiereRol('admin'));
 
-// Herramientas de datos: lo único que el asistente puede consultar.
+// Chat del asistente y cuota diaria del proveedor.
+router.post('/chat', asistenteControl.chat);
+router.get('/cuota', asistenteControl.cuota);
+
+// Herramientas de datos (para probar cada una en Postman y ver lo que recibe el modelo).
 router.get('/herramientas/resumen-catalogo', control.resumenCatalogo);
 router.get('/herramientas/ventas-resumen', control.ventasResumen);
 router.get('/herramientas/inventario-estancados', control.inventarioEstancados);

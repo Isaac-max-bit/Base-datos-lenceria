@@ -49,7 +49,7 @@ npm run dev
 
 El servidor estará disponible en `http://localhost:3000`.
 
-## Administrador por Defecto
+## Administrador Inicial 
 
 El servidor cuenta con un proceso de auto-inicialización (`src/utils/crearAdminAuto.js`). Al arrancar el servidor por primera vez, verificará si existe un administrador y lo creará automáticamente si no es así.
 
