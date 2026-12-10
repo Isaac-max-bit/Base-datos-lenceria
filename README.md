@@ -95,6 +95,24 @@ npm start
 
 El servidor escucha por defecto en `http://localhost:3000`.
 
+## Docker
+
+El repositorio incluye un `Dockerfile` listo para producción:
+
+```bash
+docker build -t markethub-backend .
+docker run --rm -p 3000:3000 --env-file .env markethub-backend
+```
+
+La imagen:
+
+- instala solo dependencias de producción con el lockfile,
+- ejecuta el proceso con el usuario `node`, sin privilegios de root,
+- expone el puerto `3000`,
+- incluye un `HEALTHCHECK` contra `/`.
+
+Define las variables de entorno con `--env-file` o con las del proveedor de hosting. En producción, configura `CORS_ORIGIN` con el dominio público del frontend.
+
 ## Scripts
 
 | Comando | Descripción |
