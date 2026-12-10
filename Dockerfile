@@ -5,6 +5,7 @@
 # Express + Supabase + Node.js
 # ==========================================================
 
+# Imagen base
 FROM node:22-alpine
 
 # Entorno de producción
@@ -13,25 +14,57 @@ ENV NODE_ENV=production
 # Directorio de trabajo
 WORKDIR /app
 
-# Instalar únicamente dependencias de producción
+
+# ==========================================================
+# 1. INSTALACIÓN DE DEPENDENCIAS
+# ==========================================================
+
+# Copiar archivos de dependencias
 COPY package.json package-lock.json ./
 
-RUN npm ci --omit=dev && npm cache clean --force
+# Instalar únicamente dependencias de producción
+RUN npm ci --omit=dev \
+    && npm cache clean --force
 
-# Copiar el código del backend
-# El archivo .env debe estar excluido mediante .dockerignore
+
+# ==========================================================
+# 2. COPIAR CÓDIGO DEL BACKEND
+# ==========================================================
+
+# Copiar archivos del proyecto
+# .dockerignore excluye archivos sensibles y locales
 COPY . .
+
+
+# ==========================================================
+# 3. SEGURIDAD
+# ==========================================================
 
 # Ejecutar el contenedor sin privilegios de root
 USER node
 
-# Puerto predeterminado de la aplicación
+
+# ==========================================================
+# 4. CONFIGURACIÓN DE RED
+# ==========================================================
+
+# Puerto predeterminado del backend
 EXPOSE 3000
 
-# Comprobar que el servidor esté funcionando
-# Utiliza PORT si está definido, o 3000 como respaldo
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD-SHELL wget -q -O - "http://127.0.0.1:${PORT:-3000}/" > /dev/null || exit 1
 
-# Iniciar el backend
+# ==========================================================
+# 5. HEALTHCHECK
+# ==========================================================
+
+# Verificar que Express responda correctamente.
+# Utiliza PORT si está definido, o 3000 como respaldo.
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-3000}/" || exit 1
+
+
+# ==========================================================
+# 6. INICIAR APLICACIÓN
+# ==========================================================
+
 CMD ["node", "src/app.js"]
