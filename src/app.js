@@ -1,4 +1,3 @@
-
 /**
  * ==========================================================
  * LENCERÍA LUXURY
@@ -18,7 +17,6 @@
  * ==========================================================
  */
 
-
 // ==========================================================
 // 1. VARIABLES DE ENTORNO
 // ==========================================================
@@ -26,20 +24,13 @@
 // Cargar las variables del archivo .env
 require("dotenv").config();
 
-
 // ==========================================================
 // 2. MANEJO DE PROMESAS RECHAZADAS
 // ==========================================================
 
 process.on("unhandledRejection", (reason, promise) => {
-
-    console.error(
-        "Promesa rechazada no manejada:",
-        reason
-    );
-
+  console.error("Promesa rechazada no manejada:", reason);
 });
-
 
 // ==========================================================
 // 3. IMPORTACIONES
@@ -67,13 +58,14 @@ const configuracionRoute = require("./routes/configuracion.route");
 
 const asistenteRoute = require("./routes/asistente.route");
 
-
 // ==========================================================
 // 4. CONFIGURACIÓN DEL SERVIDOR
 // ==========================================================
 
-const PORT = process.env.PORT || 3000;
+// Render proporciona PORT automáticamente.
+// En desarrollo local se utiliza el puerto 3000.
 
+const PORT = process.env.PORT || 3000;
 
 // ==========================================================
 // 5. CONFIGURACIÓN DE CORS
@@ -82,68 +74,56 @@ const PORT = process.env.PORT || 3000;
 // Orígenes autorizados para conectarse al backend.
 
 const ORIGENES_PERMITIDOS = (
-    process.env.CORS_ORIGIN ||
-    "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
+  process.env.CORS_ORIGIN ||
+  "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
 )
-    .split(",")
-    .map((origen) => origen.trim())
-    .filter(Boolean);
-
+  .split(",")
+  .map((origen) => origen.trim())
+  .filter(Boolean);
 
 // Permitir cualquier puerto de localhost únicamente
 // cuando no se haya definido CORS_ORIGIN.
 
 const esLocalhost = (origen) =>
-    !process.env.CORS_ORIGIN &&
-    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origen);
-
+  !process.env.CORS_ORIGIN &&
+  /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origen);
 
 // ==========================================================
 // 6. MIDDLEWARE DE CORS
 // ==========================================================
 
 app.use((req, res, next) => {
+  const origen = req.headers.origin;
 
-    const origen = req.headers.origin;
+  if (
+    origen &&
+    (ORIGENES_PERMITIDOS.includes("*") ||
+      ORIGENES_PERMITIDOS.includes(origen) ||
+      esLocalhost(origen))
+  ) {
+    res.setHeader("Access-Control-Allow-Origin", origen);
 
-    if (
-        origen &&
-        (
-            ORIGENES_PERMITIDOS.includes("*") ||
-            ORIGENES_PERMITIDOS.includes(origen) ||
-            esLocalhost(origen)
-        )
-    ) {
+    res.setHeader("Vary", "Origin");
 
-        res.setHeader(
-            "Access-Control-Allow-Origin",
-            origen
-        );
+    res.setHeader(
+      "Access-Control-Allow-Methods",
+      "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+    );
 
-        res.setHeader("Vary", "Origin");
+    res.setHeader(
+      "Access-Control-Allow-Headers",
+      "Content-Type, Authorization",
+    );
+  }
 
-        res.setHeader(
-            "Access-Control-Allow-Methods",
-            "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-        );
+  // Responder las solicitudes preliminares de CORS.
 
-        res.setHeader(
-            "Access-Control-Allow-Headers",
-            "Content-Type, Authorization"
-        );
+  if (req.method === "OPTIONS") {
+    return res.sendStatus(204);
+  }
 
-    }
-
-    // Responder las solicitudes preliminares de CORS.
-
-    if (req.method === "OPTIONS") {
-        return res.sendStatus(204);
-    }
-
-    next();
-
+  next();
 });
-
 
 // ==========================================================
 // 7. MIDDLEWARES DE EXPRESS
@@ -153,179 +133,112 @@ app.use((req, res, next) => {
 
 app.use(express.json());
 
-
 // ==========================================================
 // 8. RUTA PRINCIPAL
 // ==========================================================
 
 app.get("/", (req, res) => {
+  res.status(200).json({
+    mensaje: "Backend de Lencería Luxury funcionando",
 
-    res.status(200).json({
+    estado: "activo",
 
-        mensaje: "Backend de Lencería Luxury funcionando",
+    rutas: {
+      usuarios: "/usuarios",
 
-        estado: "activo",
+      login: "/usuarios/login",
 
-        rutas: {
+      perfil: "/usuarios/perfil",
 
-            usuarios: "/usuarios",
+      productos: "/productos",
 
-            login: "/usuarios/login",
+      busqueda: "/productos/buscar?q=...",
 
-            perfil: "/usuarios/perfil",
+      subirImagen: "POST /productos/:id/imagenes",
 
-            productos: "/productos",
+      categorias: "/categorias",
 
-            busqueda: "/productos/buscar?q=...",
+      carrito: "/carrito",
 
-            subirImagen: "POST /productos/:id/imagenes",
+      pedidos: "/carrito/pedidos",
 
-            categorias: "/categorias",
+      dashboard: "/api/dashboard",
 
-            carrito: "/carrito",
+      descuentos: "/descuentos",
 
-            pedidos: "/carrito/pedidos",
+      configuracion: "/configuracion",
 
-            dashboard: "/api/dashboard",
-
-            descuentos: "/descuentos",
-
-            configuracion: "/configuracion",
-
-            asistente: "/api/asistente"
-
-        }
-
-    });
-
+      asistente: "/api/asistente",
+    },
+  });
 });
-
 
 // ==========================================================
 // 9. RUTAS DE LA API
 // ==========================================================
 
 // USUARIOS
-app.use(
-    "/usuarios",
-    usuarioRoute
-);
-
+app.use("/usuarios", usuarioRoute);
 
 // PRODUCTOS
-app.use(
-    "/productos",
-    lenceriaRoute
-);
-
+app.use("/productos", lenceriaRoute);
 
 // CATEGORÍAS DE PRODUCTOS
-app.use(
-    "/categorias",
-    categoriaRoute
-);
-
+app.use("/categorias", categoriaRoute);
 
 // CARRITO Y PEDIDOS
-app.use(
-    "/carrito",
-    carritoRoute
-);
-
+app.use("/carrito", carritoRoute);
 
 // PEDIDOS SIN CUENTA (INVITADOS)
-app.use(
-    "/pedidos",
-    pedidoRoute
-);
-
+app.use("/pedidos", pedidoRoute);
 
 // DASHBOARD ADMINISTRATIVO
-app.use(
-    "/api/dashboard",
-    dashboardRoute
-);
-
+app.use("/api/dashboard", dashboardRoute);
 
 // DESCUENTOS (solo administradores)
-app.use(
-    "/descuentos",
-    descuentoRoute
-);
-
+app.use("/descuentos", descuentoRoute);
 
 // CONFIGURACIÓN DE LA TIENDA (solo administradores)
-app.use(
-    "/configuracion",
-    configuracionRoute
-);
-
+app.use("/configuracion", configuracionRoute);
 
 // ASISTENTE DE NEGOCIOS (solo administradores)
-app.use(
-    "/api/asistente",
-    asistenteRoute
-);
-
+app.use("/api/asistente", asistenteRoute);
 
 // ==========================================================
 // 10. MANEJO DE RUTAS NO ENCONTRADAS
 // ==========================================================
 
 app.use((req, res) => {
+  res.status(404).json({
+    error: "Ruta no encontrada",
 
-    res.status(404).json({
+    ruta: req.originalUrl,
 
-        error: "Ruta no encontrada",
-
-        ruta: req.originalUrl,
-
-        metodo: req.method
-
-    });
-
+    metodo: req.method,
+  });
 });
-
 
 // ==========================================================
 // 11. MANEJO CENTRALIZADO DE ERRORES
 // ==========================================================
 
 app.use((err, req, res, next) => {
+  console.error("Error en el servidor:", err);
 
-    console.error(
-        "Error en el servidor:",
-        err
-    );
+  // Error de sintaxis en JSON.
 
-
-    // Error de sintaxis en JSON.
-
-    if (
-        err instanceof SyntaxError &&
-        err.status === 400 &&
-        "body" in err
-    ) {
-
-        return res.status(400).json({
-
-            error: "El JSON enviado no es válido"
-
-        });
-
-    }
-
-
-    // Error interno.
-
-    return res.status(500).json({
-
-        error: "Error interno del servidor"
-
+  if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+    return res.status(400).json({
+      error: "El JSON enviado no es válido",
     });
+  }
 
+  // Error interno.
+
+  return res.status(500).json({
+    error: "Error interno del servidor",
+  });
 });
-
 
 // ==========================================================
 // 12. INICIAR SERVIDOR
@@ -335,47 +248,37 @@ app.use((err, req, res, next) => {
 // sin iniciar automáticamente otro servidor.
 
 if (require.main === module) {
+  // Escuchar en todas las interfaces de red.
+  // Necesario para recibir conexiones externas en Render.
 
-    app.listen(PORT, () => {
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log("----------------------------------------");
 
-        console.log("----------------------------------------");
+    console.log("       LENCERÍA LUXURY");
 
-        console.log("       LENCERÍA LUXURY");
+    console.log("----------------------------------------");
 
-        console.log("----------------------------------------");
+    console.log(`Servidor iniciado en puerto ${PORT}`);
 
-        console.log(
-            `Servidor iniciado en http://localhost:${PORT}`
-        );
+    console.log("Host: 0.0.0.0");
 
-        console.log("Estado: ACTIVO");
+    console.log("Estado: ACTIVO");
 
-        console.log("----------------------------------------");
+    console.log("----------------------------------------");
 
+    // Crear administrador automáticamente.
 
-        // Crear administrador automáticamente.
+    const asegurarAdmin = require("./utils/crearAdminAuto");
 
-        const asegurarAdmin = require("./utils/crearAdminAuto");
-
-        setTimeout(() => {
-
-            Promise.resolve()
-                .then(() => asegurarAdmin())
-                .catch((error) => {
-
-                    console.error(
-                        "Error al asegurar administrador:",
-                        error
-                    );
-
-                });
-
-        }, 2000);
-
-    });
-
+    setTimeout(() => {
+      Promise.resolve()
+        .then(() => asegurarAdmin())
+        .catch((error) => {
+          console.error("Error al asegurar administrador:", error);
+        });
+    }, 2000);
+  });
 }
-
 
 // ==========================================================
 // 13. EXPORTAR APLICACIÓN
