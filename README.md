@@ -1,109 +1,221 @@
-# Markethub - Backend API
+# Markethub Lencería — Backend API
 
-Servidor backend para la tienda de lencería Markethub. Construido con **Node.js**, **Express** y **Supabase** (PostgreSQL). Proporciona una API RESTful para la gestión de usuarios, catálogo de productos y carrito de compras, implementando seguridad mediante JWT y encriptación de contraseñas.
+Backend de la tienda **Markethub Lencería**. Expone una API REST para la tienda, el panel de administración y el asistente de negocios con IA.
 
-## Tecnologías Utilizadas
+Construido con **Node.js**, **Express** y **Supabase** (PostgreSQL). Incluye autenticación con JWT, control de roles, carga de imágenes, descuentos, pedidos, métricas del negocio y un asistente que responde con datos reales de la tienda.
 
-* **Node.js y Express**: Entorno de ejecución y framework para el servidor web.
-* **Supabase**: Base de datos PostgreSQL en la nube y almacenamiento de archivos (Storage).
-* **JWT (JSON Web Tokens)**: Autenticación y manejo seguro de sesiones.
-* **bcryptjs**: Encriptación de contraseñas con salt.
-* **dotenv**: Gestión de variables de entorno.
-* **Nodemon**: Reinicio automático del servidor en desarrollo.
+## Características
 
-## Requisitos Previos
+- Registro e inicio de sesión con contraseñas encriptadas.
+- Roles de **administrador**, **vendedor** y **cliente**.
+- Catálogo de productos, categorías, variantes, tallas, colores e imágenes.
+- Carrito, pedidos, descuentos y cálculo de costos y márgenes.
+- Dashboard con ventas, inventario y productos estancados.
+- Configuración de la tienda y guía de tono de marca.
+- **Asistente de negocios con IA**:
+  - Responde en lenguaje natural sobre ventas, inventario, mercado y competencia.
+  - Consulta la base de datos mediante herramientas seguras (el modelo nunca ejecuta SQL).
+  - Busca en la web cuando la pregunta lo requiere.
+  - Redacta textos de marketing con el tono de la marca.
+  - Devuelve la respuesta por JSON o en streaming (SSE).
+  - Valida que los competidores propuestos existan en los resultados de búsqueda.
+  - Permite aprobar o descartar competidores antes de guardarlos.
 
-* [Node.js](https://nodejs.org/es/) (versión 18 o superior).
-* Un proyecto activo en [Supabase](https://supabase.com/).
-* Las tablas de la base de datos creadas en Supabase.
+## Tecnologías
 
-## Instalación y Configuración
+- **Node.js + Express 5**
+- **Supabase** (PostgreSQL, Storage y RLS)
+- **JWT** para sesiones
+- **bcryptjs** para contraseñas
+- **OpenAI SDK** apuntando a **OpenRouter** para el asistente
+- **Tavily** para búsqueda web
+- **node:test** para pruebas automáticas
 
-**1. Instalar dependencias:**
+## Requisitos
+
+- [Node.js](https://nodejs.org/es/) 18 o superior.
+- Un proyecto activo en [Supabase](https://supabase.com/).
+- Una llave de [OpenRouter](https://openrouter.ai/keys) solo si se usa el asistente.
+- Una llave de [Tavily](https://tavily.com) solo si se usa la búsqueda web del asistente.
+
+## Instalación
 
 ```bash
+git clone <url-del-repositorio>
+cd Base-datos-lenceria
 npm install
 ```
 
-**2. Configurar variables de entorno:**
-
-Renombra el archivo `.env.example` a `.env` y completa los valores con tus credenciales reales:
+Copia `.env.example` a `.env` y completa los valores:
 
 ```env
+# Supabase (obligatorio)
 SUPABASE_URL=https://tu-proyecto.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=tu-clave-secreta-de-servidor
-JWT_SECRET=una-cadena-larga-y-aleatoria-para-firmar-tokens
+SUPABASE_SERVICE_ROLE_KEY=tu-service-role-key
+
+# Seguridad (obligatorio)
+JWT_SECRET=una-cadena-larga-y-aleatoria
+
+# Administrador inicial (opcional)
+# Si defines estas variables, el backend crea el administrador al arrancar
+# solo cuando el correo todavía no existe. No hay contraseña por defecto.
+ADMIN_EMAIL=tu-correo@dominio.com
+ADMIN_PASSWORD=una-contraseña-larga-y-única
+
+# Asistente de negocios (opcional)
+OPENROUTER_API_KEY=tu-llave-de-openrouter
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+OPENROUTER_MODEL_RAPIDO=meta/muse-ember-1.1:free
+OPENROUTER_FALLBACK_MODELS=meta/muse-ember-1.1:free
+TAVILY_API_KEY=tu-llave-de-tavily
+
+# Límites del asistente (opcionales)
+ASISTENTE_MAX_MENSAJES_HORA=10
+ASISTENTE_MAX_BUSQUEDAS=4
 ```
 
-**3. Configuración en Supabase:**
+> Las llaves de OpenRouter y Tavily viven solo en el backend. Nunca deben exponerse en el frontend ni subirse al repositorio.
 
-* Asegúrate de tener las tablas `Usuario`, `Rol`, `Producto`, `ImagenProducto` y el carrito correspondiente.
-* La tabla `Rol` debe contener al menos el registro `admin` y `cliente`.
-* El backend utiliza la `SERVICE_ROLE_KEY` para saltar el RLS (Row Level Security) de forma segura desde el servidor.
+### Base de datos
 
-**4. Iniciar el servidor en desarrollo:**
+La base debe tener las tablas de usuarios, roles, productos, categorías, variantes, imágenes, carrito, pedidos, descuentos y configuración. La tabla `Rol` debe incluir al menos los registros `admin`, `vendedor` y `cliente`.
+
+El backend usa `SUPABASE_SERVICE_ROLE_KEY` para operar desde el servidor y saltar RLS de forma controlada.
+
+## Ejecución
 
 ```bash
+# Desarrollo con recarga automática
 npm run dev
+
+# Producción
+npm start
 ```
 
-El servidor estará disponible en `http://localhost:3000`.
+El servidor escucha por defecto en `http://localhost:3000`.
 
-## Administrador Inicial 
+## Scripts
 
-El servidor cuenta con un proceso de auto-inicialización (`src/utils/crearAdminAuto.js`). Al arrancar el servidor por primera vez, verificará si existe un administrador y lo creará automáticamente si no es así.
+| Comando | Descripción |
+| --- | --- |
+| `npm start` | Inicia el servidor. |
+| `npm run dev` | Inicia con Nodemon. |
+| `npm test` | Ejecuta todas las pruebas. |
+| `npm run test:asistente` | Pruebas del asistente con modelo simulado. |
+| `npm run asistente:probar` | Prueba manual contra OpenRouter. |
 
-* **Correo:** `admin@markethub.com`
-* **Contraseña:** `Admin123456`
+## Asistente de negocios
 
+El asistente está pensado para el panel de administración y requiere sesión con rol `admin`.
 
-## Seguridad Implementada
+### Modos
 
-* **Contraseñas Encriptadas:** Las contraseñas nunca se guardan en texto plano; se utiliza `bcryptjs` con 10 rondas de sal.
-* **Protección de Rutas (JWT):** Middlewares de autenticación verifican la validez del token en cada petición protegida.
-* **Control de Roles:** Rutas exclusivas para administradores (`requiereRol('admin')`).
-* **Variables Ocultas:** El archivo `.env` está incluido en el `.gitignore` para proteger las claves de Supabase.
-* **CORS Configurado:** El servidor solo acepta peticiones desde los orígenes permitidos (por defecto, el puerto de Vite).
+| Modo | Uso |
+| --- | --- |
+| `general` | Preguntas libres sobre la tienda. |
+| `mercado` | Contexto del mercado de lencería en Colombia. |
+| `competencia` | Competidores, precios y promociones. |
+| `estrategia` | Ideas para vender más y diferenciarse. |
+| `inventario` | Qué reponer, qué no se vende y márgenes. |
+| `contenido` | Descripciones, redes sociales y WhatsApp. |
 
-## Endpoints Principales
+### Endpoints
+
+- `POST /api/asistente/chat` — respuesta completa en JSON.
+- `POST /api/asistente/chat/stream` — respuesta por SSE mientras se escribe.
+- `GET /api/asistente/cuota` — consultas disponibles del día.
+- `GET /api/asistente/competidores` — competidores aprobados.
+- `POST /api/asistente/competidores` — aprobar o descartar un competidor.
+
+### Streaming
+
+El endpoint de streaming envía eventos SSE:
+
+| Evento | Contenido |
+| --- | --- |
+| `estado` | Estado del trabajo (por ejemplo, consultando datos). |
+| `delta` | Fragmento de texto generado. |
+| `reiniciar` | El cliente debe limpiar el borrador y empezar de nuevo. |
+| `fin` | Respuesta completa, fuentes, competidores y cuota. |
+| `error` | Error legible para mostrar al administrador. |
+
+En producción, el proxy debe permitir respuestas sin buffer. El backend ya envía `X-Accel-Buffering: no`.
+
+### Modelos
+
+- **Modelo rápido** (`OPENROUTER_MODEL_RAPIDO`): preguntas generales y redacción.
+- **Modelo principal** (`OPENROUTER_MODEL`): mercado, competencia, estrategia e inventario.
+- **Respaldos** (`OPENROUTER_FALLBACK_MODELS`): se usan si el modelo del modo falla.
+
+Los tres son configurables sin cambiar código.
+
+## Endpoints principales
 
 ### Usuarios (`/usuarios`)
 
-* `POST /usuarios` - Registrar un nuevo cliente.
-* `POST /usuarios/login` - Iniciar sesión y obtener Token JWT.
-* `GET /usuarios/perfil` - Obtener datos del usuario logueado.
-* `PATCH /usuarios/perfil` - Actualizar datos propios.
-* `GET /usuarios` - Listar todos los usuarios (Requiere Admin).
+- `POST /usuarios` — registrar cliente.
+- `POST /usuarios/login` — iniciar sesión y obtener JWT.
+- `GET /usuarios/perfil` — perfil del usuario autenticado.
+- `PATCH /usuarios/perfil` — actualizar datos propios.
+- `GET /usuarios` — listar usuarios (admin).
 
 ### Productos (`/productos`)
 
-* `GET /productos` - Obtener catálogo público.
-* `GET /productos/buscar?q=...` - Buscar productos por nombre o categoría.
-* `POST /productos` - Crear producto (Requiere Admin).
-* `POST /productos/:id/imagenes` - Subir imágenes de productos (Requiere Admin).
+- `GET /productos` — catálogo público.
+- `GET /productos/buscar?q=...` — búsqueda por nombre o categoría.
+- `POST /productos` — crear producto (admin).
+- `POST /productos/:id/imagenes` — subir imágenes (admin).
 
 ### Carrito (`/carrito`)
 
-* `GET /carrito` - Obtener los productos en el carrito del usuario.
-* `POST /carrito` - Añadir un producto al carrito.
-* `DELETE /carrito/:id` - Eliminar un producto del carrito.
+- `GET /carrito` — productos del carrito.
+- `POST /carrito` — añadir producto.
+- `DELETE /carrito/:id` — eliminar producto.
 
-## Estructura del Proyecto
+### Otros módulos
+
+- `/categorias` — categorías del catálogo.
+- `/pedidos` — pedidos y seguimiento.
+- `/descuentos` — cupones y descuentos.
+- `/api/dashboard` — métricas del negocio.
+- `/configuracion` — datos de la tienda y guía de tono.
+
+## Estructura del proyecto
 
 ```text
-base-datos-lenceria/
-│
-├── config/              # Inicialización de clientes Supabase (Admin y Client)
+Base-datos-lenceria/
+├── config/              # Clientes de Supabase
+├── scripts/             # Utilidades y pruebas manuales
 ├── src/
-│   ├── controller/      # Lógica de las peticiones HTTP
-│   ├── middlewares/     # Autenticación (JWT), validaciones e imágenes
-│   ├── routes/          # Definición de rutas de la API
-│   ├── services/        # Lógica de negocio y consultas a Supabase
-│   ├── utils/           # Funciones auxiliares (JWT, respuestas, crearAdminAuto)
+│   ├── controller/      # Controladores HTTP
+│   ├── middlewares/     # Autenticación, validaciones e imágenes
+│   ├── routes/          # Rutas de la API
+│   ├── services/        # Lógica de negocio y consultas
+│   ├── utils/           # JWT, caché, prompts y cálculos
 │   └── app.js           # Punto de entrada de Express
-├── .env                 # Variables de entorno (No se sube a Git)
-├── .env.example         # Plantilla de variables
-├── .gitignore           # Archivos ignorados por Git (node_modules, .env)
-├── package.json         # Dependencias y scripts
-└── server.js            # Arranque alternativo
+├── test/                # Pruebas automáticas
+├── .env.example         # Plantilla de variables de entorno
+└── package.json
 ```
+
+## Seguridad
+
+- Contraseñas con `bcryptjs` y salt.
+- Rutas protegidas con JWT y control de roles.
+- Llaves sensibles solo en el backend.
+- CORS limitado a los orígenes configurados.
+- El asistente no ejecuta SQL: solo usa herramientas con parámetros validados.
+- Los competidores se guardan únicamente después de que un administrador los aprueba.
+- No hay contraseña de administrador por defecto en el código.
+
+Para producción, define `CORS_ORIGIN` con el dominio del frontend y usa variables de entorno del proveedor de hosting.
+
+## Pruebas
+
+```bash
+npm test
+npm run test:asistente
+```
+
+Las pruebas del asistente usan un cliente simulado: no consumen cuota ni necesitan red.
