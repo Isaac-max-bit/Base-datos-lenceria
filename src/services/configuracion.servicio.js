@@ -11,7 +11,7 @@ const TABLA = 'Configuracion';
 const MENSAJES = {
     sinServiceRole: 'Falta SUPABASE_SERVICE_ROLE_KEY en el .env del backend.',
     sinTabla:
-        'Falta la tabla "Configuracion". Ejecuta sql/003_descuentos_configuracion.sql en Supabase.'
+        'Falta la tabla "Configuracion" en Supabase.'
 };
 
 const fallo = (mensaje, tipo = 'validacion') => ({ error: mensaje, tipo });
@@ -48,7 +48,9 @@ const CLAVES = {
     costo_envio: { defecto: '0', limpiar: dinero },
     envio_gratis_desde: { defecto: '0', limpiar: dinero },
     umbral_stock_bajo: { defecto: '5', limpiar: entero },
-    aviso_tienda: { defecto: '', limpiar: texto(160) }
+    aviso_tienda: { defecto: '', limpiar: texto(160) },
+    // Guía corta de tono para el asistente de contenido (máx. 600 caracteres).
+    tono_marca: { defecto: '', limpiar: texto(600) }
 };
 
 const defectos = () =>

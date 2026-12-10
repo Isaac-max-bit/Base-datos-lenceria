@@ -20,7 +20,12 @@ router.use(autenticar, requiereRol('admin'));
 
 // Chat del asistente y cuota diaria del proveedor.
 router.post('/chat', asistenteControl.chat);
+router.post('/chat/stream', asistenteControl.chatStream);
 router.get('/cuota', asistenteControl.cuota);
+
+// Competidores: aprobar, descartar y consultar los guardados.
+router.get('/competidores', asistenteControl.listarCompetidores);
+router.post('/competidores', asistenteControl.responderCompetidor);
 
 // Herramientas de datos (para probar cada una en Postman y ver lo que recibe el modelo).
 router.get('/herramientas/resumen-catalogo', control.resumenCatalogo);

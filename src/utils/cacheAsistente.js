@@ -19,7 +19,7 @@ const leerCache = async (clave) => {
     try {
         const { data, error } = await admin
         .from(TABLA)
-        .select('Valor')
+        .select('valor')
         .eq('clave', PREFIJO + clave)
         .maybeSingle();
 

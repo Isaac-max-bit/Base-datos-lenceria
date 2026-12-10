@@ -125,6 +125,30 @@ const crear = async (req, res) => {
   }
 };
 
+// POST /usuarios/vendedor — solo administradores.
+// Crea la cuenta con rol vendedor y NO devuelve token: la sesión del admin
+// no debe cambiar a la del usuario recién creado.
+const crearVendedor = async (req, res) => {
+  try {
+    const resultado = await usuarioServicio.crearVendedor(req.body);
+
+    if (resultado.error) {
+      return res
+        .status(estadoDeError(resultado))
+        .json({ error: resultado.error });
+    }
+
+    return res.status(201).json({ usuario: resultado.usuario });
+  } catch (error) {
+    return errorInterno(
+      res,
+      "Error al crear vendedor",
+      "No se pudo crear el vendedor",
+      error,
+    );
+  }
+};
+
 // GET /usuarios/perfil — datos de la cuenta autenticada.
 const perfil = (req, res) => res.status(200).json(req.usuario);
 
@@ -219,6 +243,7 @@ module.exports = {
   buscarPorNombre,
   login,
   crear,
+  crearVendedor,
   perfil,
   actualizarPerfil,
   actualizarCompleto,

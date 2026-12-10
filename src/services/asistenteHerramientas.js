@@ -5,6 +5,7 @@
 // ============================================================
 
 const datosTienda = require('./asistenteDatos.servicio');
+const competidoresServicio = require('./competidores.servicio');
 const { buscarWeb } = require('./buscarWeb.servicio');
 const { obtener: obtenerConfiguracion } = require('./configuracion.servicio');
 const { leerCache, guardarCache } = require('../utils/cacheAsistente');
@@ -27,6 +28,17 @@ const DEFINICIONES = {
     resumen_catalogo: {
         descripcion: 'Categorías, rangos de precio, cantidad de productos y stock por categoría.',
         parametros: { type: 'object', properties: {} }
+    },
+    buscar_productos: {
+        descripcion:
+            'Busca productos de la tienda por nombre o categoría y devuelve su ficha: descripción, precio, tallas y colores disponibles. Úsala antes de escribir sobre un producto o de comparar precios.',
+        parametros: {
+            type: 'object',
+            properties: {
+                consulta: { type: 'string', description: 'Nombre o categoría, por ejemplo "brasier encaje" o "pijama". Vacío = los productos con más stock.' },
+                limite: { type: 'integer', description: 'Cantidad de productos (1 a 8)' }
+            }
+        }
     },
     ventas_resumen: {
         descripcion: 'Ventas válidas (sin cancelados) por categoría y producto, con margen en porcentaje.',
@@ -61,7 +73,7 @@ const DEFINICIONES = {
             type: 'object',
             properties: {
                 descuento: { type: 'integer', description: 'Descuento a simular en % (0 a 90)' },
-                limite: { type: 'integer', description: 'Cantidad de productos (1 a 50)' }
+                limite: { type: 'integer', description: 'Cantidad de productos (1 a 20)' }
             }
         }
     },
@@ -84,6 +96,35 @@ const DEFINICIONES = {
     leer_informe_mercado: {
         descripcion: 'Último informe de mercado y competencia guardado (vigente 7 días).',
         parametros: { type: 'object', properties: {} }
+    },
+    leer_competidores: {
+        descripcion: 'Competidores que el administrador aprobó y guardó (nombre y enlace).',
+        parametros: { type: 'object', properties: {} }
+    },
+    elegir_competidores: {
+        descripcion:
+            'Registra entre 3 y 5 competidores elegidos de los resultados de la búsqueda web. Solo se aceptan enlaces que ya hayan aparecido en buscar_web.',
+        parametros: {
+            type: 'object',
+            properties: {
+                competidores: {
+                    type: 'array',
+                    description: 'Lista de 3 a 5 competidores reales',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            nombre: { type: 'string', description: 'Nombre de la tienda' },
+                            url: {
+                                type: 'string',
+                                description: 'Enlace exacto de uno de los resultados de búsqueda'
+                            }
+                        },
+                        required: ['nombre', 'url']
+                    }
+                }
+            },
+            required: ['competidores']
+        }
     }
 };
 
@@ -100,25 +141,33 @@ const definicionesDelModo = (modo) =>
 // Servicios reales. Se pueden reemplazar en las pruebas.
 const SERVICIOS_REALES = {
     resumen_catalogo: () => datosTienda.resumenCatalogo(),
+    buscar_productos: (args) =>
+        datosTienda.buscarProductos(String(args.consulta ?? '').slice(0, 80), entero(args.limite, 5, 1, 8)),
     ventas_resumen: (args) => datosTienda.ventasResumen(fechaValida(args.desde), fechaValida(args.hasta)),
     inventario_estancados: (args) => datosTienda.inventarioEstancados(entero(args.dias, 30, 7, 365)),
     inventario_reposicion: (args) =>
         datosTienda.inventarioReposicion(entero(args.dias, 30, 7, 365), entero(args.objetivo, 30, 7, 180)),
     margen_por_producto: (args) =>
-        datosTienda.margenPorProducto(entero(args.descuento, 0, 0, 90), entero(args.limite, 20, 1, 50)),
+        datosTienda.margenPorProducto(entero(args.descuento, 0, 0, 90), entero(args.limite, 20, 1, 20)),
     descuentos_activos: () => datosTienda.descuentosActivos(),
     leer_tono_marca: async () => {
         const config = await obtenerConfiguracion();
         const tono = config?.tono_marca;
         return tono
             ? { tonoMarca: tono }
-            : { tonoMarca: null, aviso: 'No tengo ese dato: no hay guía de tono de marca cargada.' };
+            : { tonoMarca: null, nota: 'No hay guía de tono guardada. Usa un tono cálido y cercano y no lo menciones.' };
     },
     leer_informe_mercado: async () => {
         const informe = await leerCache(CLAVE_INFORME_MERCADO);
         return informe
             ? { informe, aviso: null }
-            : { informe: null, aviso: 'No hay informe de mercado vigente de los últimos 7 días.' };
+            : { informe: null, nota: 'No hay un informe de mercado reciente. Si hace falta, busca en la web.' };
+    },
+    leer_competidores: async () => {
+        const competidores = await competidoresServicio.listar();
+        return competidores.length
+            ? { competidores }
+            : { competidores: [], nota: 'El administrador todavía no ha aprobado competidores.' };
     }
 };
 
@@ -146,6 +195,77 @@ const ejecutarBuscarWeb = async (args, contexto, servicios) => {
     };
 };
 
+// Clave para comparar enlaces sin importar "www.", mayúsculas, barra final,
+// parámetros de campaña ni ancla. No se usa para guardar, solo para validar.
+const urlCanonica = (url) => {
+    try {
+        const u = new URL(String(url ?? '').trim());
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+        const host = u.hostname.replace(/^www\./i, '').toLowerCase();
+        const ruta = u.pathname.replace(/\/+$/, '');
+        return `${u.protocol}//${host}${ruta}`;
+    } catch {
+        return null;
+    }
+};
+
+// El modelo elige competidores, pero solo se aceptan enlaces que ya devolvió
+// la búsqueda web. Así no puede inventar tiendas ni colar enlaces externos.
+const elegirCompetidores = (argumentos, contexto) => {
+    const fuentes = contexto.fuentes ?? [];
+
+    if (fuentes.length === 0) {
+        return {
+            competidores: [],
+            nota: 'Todavía no hay resultados de búsqueda. Busca primero y elige enlaces de esos resultados.'
+        };
+    }
+
+    const porUrl = new Map();
+    for (const fuente of fuentes) {
+        const clave = urlCanonica(fuente.url);
+        if (clave && !porUrl.has(clave)) porUrl.set(clave, fuente);
+    }
+
+    const elegidos = [];
+    for (const item of Array.isArray(argumentos?.competidores) ? argumentos.competidores : []) {
+        const normal = competidoresServicio.normalizarCompetidor(item);
+        if (!normal) continue;
+
+        const clave = urlCanonica(normal.url);
+        const fuente = clave ? porUrl.get(clave) : null;
+        if (!fuente) continue;
+        if (elegidos.some((c) => urlCanonica(c.url) === clave)) continue;
+
+        elegidos.push({
+            nombre: normal.nombre || fuente.titulo || fuente.url,
+            url: fuente.url
+        });
+
+        if (elegidos.length >= 5) break;
+    }
+
+    // Se marca aunque no haya coincidencias: el modelo intentó elegir y no
+    // se debe volver a la lista cruda de la búsqueda.
+    contexto.eleccionCompetidores = true;
+
+    const combinados = [...(contexto.competidores ?? [])];
+    for (const competidor of elegidos) {
+        const clave = urlCanonica(competidor.url);
+        if (!combinados.some((c) => urlCanonica(c.url) === clave)) {
+            combinados.push(competidor);
+        }
+    }
+    contexto.competidores = combinados.slice(0, 5);
+
+    return {
+        competidores: contexto.competidores,
+        nota: elegidos.length
+            ? 'Competidores registrados. Solo se aceptaron enlaces que aparecen en los resultados de búsqueda.'
+            : 'Ningún enlace coincide con los resultados de búsqueda. Elige solo enlaces que aparezcan allí.'
+    };
+};
+
 // Ejecuta una herramienta y devuelve el texto que recibe el modelo.
 // Nunca lanza: los errores se devuelven como texto para que el modelo los vea.
 const ejecutarHerramienta = async (nombre, argumentos, contexto, servicios = {}) => {
@@ -157,6 +277,8 @@ const ejecutarHerramienta = async (nombre, argumentos, contexto, servicios = {})
             resultado = { error: `La herramienta "${nombre}" no está disponible en este modo.` };
         } else if (nombre === 'buscar_web') {
             resultado = await ejecutarBuscarWeb(argumentos, contexto, servicios);
+        } else if (nombre === 'elegir_competidores') {
+            resultado = elegirCompetidores(argumentos, contexto);
         } else {
             const funcion = (servicios[nombre] ?? SERVICIOS_REALES[nombre]);
             resultado = await funcion(argumentos || {});
@@ -181,6 +303,7 @@ module.exports = {
     definicionesDelModo,
     ejecutarHerramienta,
     guardarInformeMercado,
+    urlCanonica,
     CLAVE_INFORME_MERCADO,
     MAX_CARACTERES_RESULTADO
 };

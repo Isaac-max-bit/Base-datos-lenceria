@@ -28,6 +28,9 @@ router.get('/', autenticarOpcional, lenceriaControlador.obtenerTodos);
 // Express no interprete "buscar" como un ID.
 router.get('/buscar', autenticarOpcional, lenceriaControlador.buscarPorTexto);
 
+// Productos más vendidos (público). Debe ir ANTES de /:id.
+router.get('/mas-vendidos', autenticarOpcional, lenceriaControlador.obtenerMasVendidos);
+
 // Buscar un producto por su ID (público; incluye costos solo para admin/vendedor)
 router.get('/:id', autenticarOpcional, validarId, lenceriaControlador.buscarPorId);
 

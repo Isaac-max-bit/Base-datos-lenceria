@@ -48,6 +48,15 @@ router.get(
 // POST /usuarios/login
 router.post("/login", validarBody, usuarioControlador.login);
 
+// POST /usuarios/vendedor — el administrador crea una cuenta de vendedor.
+router.post(
+  "/vendedor",
+  autenticar,
+  requiereRol("admin"),
+  validarBody,
+  usuarioControlador.crearVendedor,
+);
+
 // POST /usuarios
 router.post("/", validarBody, usuarioControlador.crear);
 

@@ -15,7 +15,7 @@ Servidor backend para la tienda de lencería Markethub. Construido con **Node.js
 
 * [Node.js](https://nodejs.org/es/) (versión 18 o superior).
 * Un proyecto activo en [Supabase](https://supabase.com/).
-* Las tablas de la base de datos creadas (puedes usar los scripts de la carpeta `sql/`).
+* Las tablas de la base de datos creadas en Supabase.
 
 ## Instalación y Configuración
 
@@ -94,7 +94,6 @@ El servidor cuenta con un proceso de auto-inicialización (`src/utils/crearAdmin
 base-datos-lenceria/
 │
 ├── config/              # Inicialización de clientes Supabase (Admin y Client)
-├── sql/                 # Scripts SQL para crear tablas y datos de prueba
 ├── src/
 │   ├── controller/      # Lógica de las peticiones HTTP
 │   ├── middlewares/     # Autenticación (JWT), validaciones e imágenes

@@ -2,7 +2,7 @@ const { obtenerSupabaseAdmin } = require('../../config/supabaseAdmin');
 
 // ============================================================
 // DESCUENTOS (códigos promocionales)
-// Tabla "Descuento" (ver sql/003_descuentos_configuracion.sql).
+// Tabla "Descuento".
 // ============================================================
 
 const TABLA = 'Descuento';
@@ -14,7 +14,7 @@ const MENSAJES = {
     noExiste: 'El descuento no existe',
     codigoRepetido: 'Ya existe un descuento con ese código',
     sinTabla:
-        'Falta la tabla "Descuento". Ejecuta sql/003_descuentos_configuracion.sql en Supabase.'
+        'Falta la tabla "Descuento" en Supabase.'
 };
 
 const fallo = (mensaje, tipo = 'validacion') => ({ error: mensaje, tipo });
@@ -335,6 +335,8 @@ const eliminar = async (id) => {
 };
 
 module.exports = {
+    normalizar,
+    calcularMonto,
     estaVigente,
     listar,
     listarPublicos,

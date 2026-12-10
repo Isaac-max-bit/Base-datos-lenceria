@@ -34,6 +34,26 @@ const obtenerTodos = async (req, res) => {
 };
 
 /**
+ * Productos más vendidos para el escaparate público.
+ * GET /productos/mas-vendidos?limite=12
+ */
+const obtenerMasVendidos = async (req, res) => {
+    try {
+        const limite = Number(req.query.limite);
+
+        const productos = await lenceriaServicio.obtenerMasVendidos(
+            Number.isInteger(limite) ? limite : undefined,
+            { incluirCosto: puedeVerCosto(req) }
+        );
+
+        return res.status(200).json(productos);
+    } catch (error) {
+        return errorInterno(res, 'Error al obtener más vendidos',
+            'No se pudieron obtener los productos más vendidos', error);
+    }
+};
+
+/**
  * Busca un producto específico por su ID.
  */
 const buscarPorId = async (req, res) => {
@@ -195,6 +215,7 @@ const subirImagenes = async (req, res) => {
 
 module.exports = {
     obtenerTodos,
+    obtenerMasVendidos,
     buscarPorId,
     buscarPorTexto,
     crear,

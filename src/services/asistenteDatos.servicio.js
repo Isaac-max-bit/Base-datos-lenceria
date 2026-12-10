@@ -27,24 +27,23 @@ const { estaVigente } = require('./descuento.servicio');
 //   - Nunca devuelven datos personales de clientes ni costos en pesos
 //     (el margen sale como porcentaje).
 //   - Tope de filas por respuesta para gastar pocos tokens.
-// Requieren sql/004_costos.sql (tabla ProductoCosto: un costo por producto).
+// Requieren la tabla ProductoCosto (un costo por producto).
 // ============================================================
 
-const MENSAJE_FALTA_SQL =
-    'Falta la tabla ProductoCosto. Ejecuta sql/004_costos.sql en Supabase.';
+const MENSAJE_ERROR_COSTOS =
+    'No se pudo leer la tabla ProductoCosto en Supabase.';
 
 const CODIGOS_FALTA_ESTRUCTURA = ['42P01', '42703', 'PGRST204', 'PGRST205'];
 
 const esFaltaDeEstructura = (error) =>
-    CODIGOS_FALTA_ESTRUCTURA.includes(error?.code) ||
-    /ProductoCosto/.test(String(error?.message ?? ''));
+    CODIGOS_FALTA_ESTRUCTURA.includes(error?.code);
 
-// Convierte un error de base de datos por falta del SQL en un mensaje claro.
+// Convierte un error de estructura de la base en un mensaje claro.
 const traducir = (consulta) => async (...args) => {
     try {
         return await consulta(...args);
     } catch (error) {
-        if (esFaltaDeEstructura(error)) return fallo(MENSAJE_FALTA_SQL, 'servidor');
+        if (esFaltaDeEstructura(error)) return fallo(MENSAJE_ERROR_COSTOS, 'servidor');
         throw error;
     }
 };
@@ -324,7 +323,7 @@ const margenPorProducto = herramienta(async (admin, descuento = 0, limite = 20) 
         ...calculos.construirMargenes({ productos, costos, descuento, limite }),
         aviso:
             costos.size === 0
-                ? 'No hay costos cargados: no se puede calcular el margen. Carga los costos en la tabla ProductoCosto.'
+                ? 'Todavía no hay costos de productos cargados, por eso no se puede calcular el margen. La persona puede cargarlos al editar cada producto en el panel de administración.'
                 : null,
         ...metadatos()
     };
@@ -363,12 +362,42 @@ const descuentosActivos = herramienta(async (admin) => {
     return { total: vigentes.length, descuentos: vigentes.slice(0, 20), ...metadatos() };
 });
 
+// ------------------------------------------------------------
+// 7. buscar_productos(consulta, limite) — ficha pública de productos
+// ------------------------------------------------------------
+
+const buscarProductos = herramienta(async (admin, consulta = '', limite = 5) => {
+    const filas = await leerTodo(() =>
+        admin
+            .from('Producto')
+            .select(`
+                id_producto, nombre, descripcion, precio, precio_anterior,
+                TipoProducto ( nombre ),
+                VarianteProducto ( talla, color, stock )
+            `)
+            .order('id_producto', { ascending: true })
+    );
+
+    const productos = filas.map((fila) => ({
+        id_producto: fila.id_producto,
+        nombre: fila.nombre,
+        categoria: unico(fila.TipoProducto)?.nombre ?? 'Sin categoría',
+        descripcion: fila.descripcion,
+        precio: fila.precio,
+        precio_anterior: fila.precio_anterior,
+        variantes: fila.VarianteProducto || []
+    }));
+
+    return { ...calculos.construirFichasProducto({ productos, consulta, limite }), ...metadatos() };
+});
+
 module.exports = {
+    buscarProductos,
     resumenCatalogo,
     ventasResumen,
     inventarioEstancados,
     inventarioReposicion,
     margenPorProducto,
     descuentosActivos,
-    MENSAJE_FALTA_SQL
+    MENSAJE_ERROR_COSTOS
 };

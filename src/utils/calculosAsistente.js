@@ -397,7 +397,79 @@ const construirResumenCatalogo = ({ productos, variantes }) => {
     };
 };
 
+// ------------------------------------------------------------
+// Fichas de producto para escribir contenido o comparar precios
+//   productos: [{ id_producto, nombre, categoria, descripcion, precio, precio_anterior,
+//                 variantes: [{ talla, color, stock }] }]
+// Solo datos públicos del catálogo (los mismos que ve un cliente).
+// ------------------------------------------------------------
+
+const normalizar = (texto) =>
+    String(texto ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+
+const construirFichasProducto = ({ productos, consulta = '', limite = 5 }) => {
+    const palabras = normalizar(consulta).split(/\s+/).filter(Boolean);
+
+    const puntuar = (producto) => {
+        if (palabras.length === 0) return 1;
+
+        const nombre = normalizar(producto.nombre);
+        const categoria = normalizar(producto.categoria);
+        let puntos = 0;
+
+        for (const palabra of palabras) {
+            if (nombre.includes(palabra)) puntos += 2;
+            else if (categoria.includes(palabra)) puntos += 1;
+            else return 0; // Todas las palabras deben aparecer.
+        }
+
+        return puntos;
+    };
+
+    const stockDe = (producto) =>
+        (producto.variantes || []).reduce((suma, v) => suma + (Number(v.stock) || 0), 0);
+
+    const coincidencias = productos
+        .map((producto) => ({ producto, puntos: puntuar(producto) }))
+        .filter((c) => c.puntos > 0)
+        .sort((a, b) => b.puntos - a.puntos || stockDe(b.producto) - stockDe(a.producto));
+
+    const fichas = coincidencias.slice(0, limite).map(({ producto }) => {
+        const disponibles = (producto.variantes || []).filter((v) => Number(v.stock) > 0);
+        const unicos = (campo) => [...new Set(disponibles.map((v) => v[campo]).filter(Boolean))].sort();
+        const descripcion = String(producto.descripcion ?? '').trim();
+
+        return {
+            nombre: producto.nombre,
+            categoria: producto.categoria,
+            descripcion: descripcion ? descripcion.slice(0, 240) : null,
+            precio: redondear(producto.precio),
+            precioAnterior:
+                Number(producto.precio_anterior) > Number(producto.precio)
+                    ? redondear(producto.precio_anterior)
+                    : null,
+            tallasDisponibles: unicos('talla'),
+            coloresDisponibles: unicos('color'),
+            hayStock: disponibles.length > 0
+        };
+    });
+
+    return {
+        encontrados: coincidencias.length,
+        productos: fichas,
+        nota:
+            fichas.length === 0
+                ? 'No hay productos con ese nombre o categoría. Prueba con otra palabra o pregunta cuál producto quiere.'
+                : null
+    };
+};
+
 module.exports = {
+    construirFichasProducto,
     ritmoDiario,
     diasDeStock,
     cantidadAReponer,

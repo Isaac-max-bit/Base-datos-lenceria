@@ -46,7 +46,9 @@ const CAMPOS_PERMITIDOS = [
   "direccion",
 ];
 
-const ROL_CLIENTE = "cliente"; // todo usuario creado por la API es cliente
+const ROL_CLIENTE = "cliente"; // registro público: siempre es cliente
+const ROL_VENDEDOR = "vendedor"; // solo un administrador puede crearlo
+const ROLES_CREABLES = [ROL_CLIENTE, ROL_VENDEDOR];
 const SALT_ROUNDS = 10;
 const PASSWORD_MIN = 8;
 const PASSWORD_MAX_BYTES = 72; // bcrypt ignora lo que pase de 72 bytes
@@ -165,7 +167,7 @@ const obtenerIdRol = async (nombre) => {
 
 // Valida, rechaza campos no permitidos y convierte password -> password_hash.
 // Devuelve { valores } o un objeto de error { error, tipo }.
-const prepararValores = async (datos, modo) => {
+const prepararValores = async (datos, modo, rol = ROL_CLIENTE) => {
   const noPermitidos = Object.keys(datos).filter(
     (c) => !CAMPOS_PERMITIDOS.includes(c),
   );
@@ -190,11 +192,11 @@ const prepararValores = async (datos, modo) => {
   }
 
   if (modo === "crear") {
-    const idRol = await obtenerIdRol(ROL_CLIENTE);
+    const idRol = await obtenerIdRol(rol);
 
     if (!idRol) {
       return fallo(
-        'Falta el rol "cliente" en la tabla Rol. Ejecuta sql/auth-carrito.sql en Supabase.',
+        `Falta el rol "${rol}" en la tabla Rol de Supabase.`,
         "servidor",
       );
     }
@@ -326,10 +328,14 @@ const reclamarInvitado = async (valores) => {
   return { usuario: normalizarUsuario(actualizado) };
 };
 
-const crear = async (datos) => {
+const crear = async (datos, rol = ROL_CLIENTE) => {
   if (!esObjeto(datos)) return fallo(MENSAJES.cuerpoInvalido);
 
-  const preparado = await prepararValores(datos, "crear");
+  if (!ROLES_CREABLES.includes(rol)) {
+    return fallo("El rol indicado no se puede asignar desde esta ruta");
+  }
+
+  const preparado = await prepararValores(datos, "crear", rol);
   if (preparado.error) return preparado;
 
   const { data, error } = await db()
@@ -339,7 +345,8 @@ const crear = async (datos) => {
     .single();
 
   if (error) {
-    if (error.code === CODIGO_UNICO) {
+    // Solo las cuentas de cliente pueden "reclamar" una compra de invitado.
+    if (error.code === CODIGO_UNICO && rol === ROL_CLIENTE) {
       const reclamado = await reclamarInvitado(preparado.valores);
       if (reclamado) return reclamado;
     }
@@ -351,6 +358,9 @@ const crear = async (datos) => {
 
   return { usuario: normalizarUsuario(data) };
 };
+
+// Solo se invoca desde la ruta protegida por requiereRol("admin").
+const crearVendedor = (datos) => crear(datos, ROL_VENDEDOR);
 
 // PUT (parcial = false): nombre y email obligatorios.
 // PATCH (parcial = true): solo cambia lo enviado.
@@ -405,6 +415,7 @@ module.exports = {
   buscarPorNombre,
   autenticar,
   crear,
+  crearVendedor,
   actualizar,
   eliminar,
 };

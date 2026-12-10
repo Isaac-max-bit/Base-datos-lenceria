@@ -1,7 +1,20 @@
 const supabase = require('../../config/supabaseClient');
 const { obtenerSupabaseAdmin } = require('../../config/supabaseAdmin');
+const {
+    leerTodo,
+    obtenerIdCancelado,
+    soloVentasValidas
+} = require('../utils/consultas');
 
 const TABLA = 'Producto';
+
+// Límite del escaparate público de más vendidos.
+const LIMITE_MAS_VENDIDOS = 12;
+const LIMITE_MAS_VENDIDOS_MAX = 50;
+// El ranking cambia con cada pedido, pero no hace falta recalcularlo en cada
+// visita: 30 s es suficiente y hace que la página abra casi al instante.
+const TTL_RANKING_MS = 30 * 1000;
+let cacheRanking = { expira: 0, datos: null };
 
 // Relaciones reales de la base:
 //   Producto.tipo_id            -> TipoProducto (categoría)
@@ -324,6 +337,130 @@ const buscarPorTexto = async (termino, { incluirCosto = false } = {}) => {
     return (data || []).map((fila) => normalizarProducto(fila, incluirCosto));
 };
 
+// Ranking por producto. Se leen solo las columnas necesarias de DetallePedido
+// (cantidad y producto_id de la variante) en lugar de traer el producto
+// completo por cada línea vendida. El resultado se guarda 30 s en memoria.
+const calcularRanking = async () => {
+    if (cacheRanking.datos && Date.now() < cacheRanking.expira) {
+        return cacheRanking.datos;
+    }
+
+    const admin = obtenerSupabaseAdmin();
+    if (!admin) return [];
+
+    const idCancelado = await obtenerIdCancelado(admin);
+
+    const detalles = await leerTodo(() =>
+        soloVentasValidas(
+            admin
+                .from('DetallePedido')
+                .select(
+                    'cantidad, VarianteProducto!inner ( producto_id ), Pedido!inner ( id_estado )'
+                ),
+            idCancelado,
+            'Pedido.'
+        ).order('id_detalle', { ascending: true })
+    );
+
+    const unidadesPorProducto = new Map();
+
+    for (const detalle of detalles) {
+        const variante = Array.isArray(detalle.VarianteProducto)
+            ? detalle.VarianteProducto[0]
+            : detalle.VarianteProducto;
+
+        const idProducto = Number(variante?.producto_id);
+        if (!Number.isInteger(idProducto)) continue;
+
+        unidadesPorProducto.set(
+            idProducto,
+            (unidadesPorProducto.get(idProducto) || 0) +
+                (Number(detalle.cantidad) || 0)
+        );
+    }
+
+    const ranking = [...unidadesPorProducto.entries()]
+        .map(([id_producto, unidadesVendidas]) => ({
+            id_producto,
+            unidadesVendidas
+        }))
+        .sort(
+            (a, b) =>
+                b.unidadesVendidas - a.unidadesVendidas ||
+                a.id_producto - b.id_producto
+        )
+        .slice(0, LIMITE_MAS_VENDIDOS_MAX);
+
+    cacheRanking = { expira: Date.now() + TTL_RANKING_MS, datos: ranking };
+    return ranking;
+};
+
+// Escaparate público: productos ordenados por unidades vendidas.
+// Si todavía no hay ventas (o falta la service role), devuelve las
+// novedades para que la página de más vendidos nunca quede vacía.
+const obtenerMasVendidos = async (
+    limite = LIMITE_MAS_VENDIDOS,
+    { incluirCosto = false } = {}
+) => {
+    const cantidad = Number.isInteger(limite)
+        ? Math.min(Math.max(limite, 1), LIMITE_MAS_VENDIDOS_MAX)
+        : LIMITE_MAS_VENDIDOS;
+
+    const cliente = clienteLectura(incluirCosto);
+
+    // Catálogo y ranking se piden en paralelo: la página tarda lo que tarde
+    // la consulta más lenta, no la suma de las dos.
+    const [resultadoRanking, resultadoProductos] = await Promise.allSettled([
+        calcularRanking(),
+        cliente
+            .from(TABLA)
+            .select(SELECT_PRODUCTO(incluirCosto))
+            .order('id_producto', { ascending: false })
+    ]);
+
+    if (resultadoProductos.status === 'rejected') {
+        throw resultadoProductos.reason;
+    }
+
+    const { data, error } = resultadoProductos.value;
+    if (error) throw error;
+
+    if (resultadoRanking.status === 'rejected') {
+        console.error(
+            'No se pudo calcular el ranking de más vendidos:',
+            resultadoRanking.reason?.message
+        );
+    }
+
+    const ranking = Array.isArray(resultadoRanking.value)
+        ? resultadoRanking.value
+        : [];
+
+    const productos = (data || []).map((fila) =>
+        normalizarProducto(fila, incluirCosto)
+    );
+
+    // Sin ventas todavía: se muestran las novedades.
+    if (ranking.length === 0) return productos.slice(0, cantidad);
+
+    const porId = new Map(
+        productos.map((producto) => [Number(producto.id_producto), producto])
+    );
+
+    return ranking
+        .map((fila) => {
+            const producto = porId.get(Number(fila.id_producto));
+            if (!producto) return null;
+
+            return {
+                ...producto,
+                unidades_vendidas: Number(fila.unidadesVendidas) || 0
+            };
+        })
+        .filter(Boolean)
+        .slice(0, cantidad);
+};
+
 // ---------------- ESCRITURA ----------------
 
 const crear = async (datos) => {
@@ -448,6 +585,7 @@ module.exports = {
     obtenerTodos,
     buscarPorId,
     buscarPorTexto,
+    obtenerMasVendidos,
     crear,
     actualizar,
     eliminar
